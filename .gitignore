@@ -1,0 +1,23 @@
+# Python bytecode and local caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Experiment outputs and model checkpoints
+results/
+**/results/
+*.pth
+*.pt
+*.ckpt
+
+# Local datasets
+cifar_model/data/
+bottleneck_resnet_model/dataset/
+data/
+dataset/
+
+# Logs
+logs/
+*.out
+*.err
