@@ -6,7 +6,13 @@ This repository contains the experimental code for a thesis-oriented comparison 
 2. **Stochastic depth per batch**: one Bernoulli decision is sampled per residual block and per mini-batch. If a block is dropped, only the shortcut is returned and the residual branch is not evaluated. This variant is designed to measure possible wall-clock acceleration from actual computation skipping.
 3. **Stochastic depth per sample**: one Bernoulli decision is sampled per residual block and per image in the mini-batch. The residual branch is fully evaluated and its output is then multiplied by a sample-wise mask. This variant implements sample-wise stochastic depth without residual-computation skipping.
 
-All code comments, console messages, generated reports, and documentation are written in English. Each experiment entry point trains all three variants in one invocation and produces metric histories, model checkpoints, timing summaries, and comparison plots with three experimental curves.
+The `dropout/` folder adds a companion residual-dropout baseline for the same
+architectural families. In those runs every residual branch is evaluated and
+`nn.Dropout` is applied to the residual output immediately before shortcut
+addition. See [`dropout/README.md`](dropout/README.md) for the full dropout
+documentation.
+
+All code comments, console messages, generated reports, and documentation are written in English. Each stochastic-depth experiment entry point trains all three variants in one invocation and produces metric histories, model checkpoints, timing summaries, and comparison plots with three experimental curves.
 
 ## Repository structure
 
@@ -22,24 +28,46 @@ SDCODE/
 │   ├── utils.py                         # Optimization, scheduling, plotting, and seeding utilities
 │   └── scripts/
 │       └── cifar100_run.sh              # SLURM launcher for CIFAR-100
-└── bottleneck_resnet_model/
-    ├── run_bottleneck_experiment.py     # Folder-dataset entry point: runs all three variants
-    ├── resnet_bottleneck_model.py       # ResNet-50/101 bottleneck model and stochastic-depth blocks
-    ├── train_bottleneck.py              # Shared bottleneck ResNet training loop
-    ├── data_loader.py                   # ImageFolder-based dataset loading
-    ├── utils.py                         # Optimization, scheduling, plotting, and seeding utilities
-    └── scripts/
-        ├── caltech256_run.sh
-        ├── google4_run.sh
-        ├── oxford102_run.sh
-        ├── places365_run.sh
-        └── stanford120_run.sh
+├── bottleneck_resnet_model/
+│   ├── run_bottleneck_experiment.py     # Folder-dataset entry point: runs all three variants
+│   ├── resnet_bottleneck_model.py       # ResNet-50/101 bottleneck model and stochastic-depth blocks
+│   ├── train_bottleneck.py              # Shared bottleneck ResNet training loop
+│   ├── data_loader.py                   # ImageFolder-based dataset loading
+│   ├── utils.py                         # Optimization, scheduling, plotting, and seeding utilities
+│   └── scripts/
+│       ├── caltech256_run.sh
+│       ├── google4_run.sh
+│       ├── oxford102_run.sh
+│       ├── places365_run.sh
+│       └── stanford120_run.sh
+└── dropout/
+    ├── README.md                        # Residual-dropout experiment documentation
+    ├── cifar_dropout/
+    │   ├── run_cifar_dropout_experiment.py
+    │   ├── resnet_cifar_dropout_model.py
+    │   ├── train_cifar.py
+    │   ├── data_loader.py
+    │   ├── utils.py
+    │   └── scripts/
+    │       └── cifar100_dropout_run.sh
+    └── bottleneck_dropout/
+        ├── run_bottleneck_dropout_experiment.py
+        ├── resnet_bottleneck_dropout_model.py
+        ├── train_bottleneck.py
+        ├── data_loader.py
+        ├── utils.py
+        └── scripts/
+            ├── caltech256_dropout_run.sh
+            ├── google4_dropout_run.sh
+            ├── oxford102_dropout_run.sh
+            └── stanford120_dropout_run.sh
 ```
 
 The top-level folders separate the two architectural families used in the experiments:
 
 - `cifar_model/` contains the CIFAR-sized ResNet implementation.
 - `bottleneck_resnet_model/` contains the high-resolution bottleneck ResNet implementation for folder-structured datasets.
+- `dropout/` contains residual-dropout companion experiments for both architectural families.
 
 ## Experimental design
 
@@ -52,6 +80,10 @@ For a fixed seed, architecture, dataset, optimizer, batch size, and learning-rat
 | `SD per sample` | `per_sample` | Residual branches are evaluated and then masked independently for each sample. |
 
 When stochastic depth is enabled, survival probabilities are assigned linearly across residual blocks. The first residual block has survival probability 1.0 and the final residual block has probability `pL`.
+
+The residual-dropout companion code in `dropout/` trains a single `Dropout`
+condition per invocation. It uses the same `pL` argument as a survival-probability
+analog and sets the final residual block dropout rate to `1 - pL`.
 
 ## Requirements
 
@@ -131,6 +163,45 @@ sbatch bottleneck_resnet_model/scripts/stanford120_run.sh
 ```
 
 Each launcher derives the Python project path from its own location and then calls `run_bottleneck_experiment.py`.
+
+## Running residual-dropout companion experiments
+
+The `dropout/` folder contains separate entry points for the residual-dropout
+baseline. These scripts train only the `Dropout` condition, while preserving the
+same model families, seed handling, metric columns, checkpoint format, and
+plotting style used by the stochastic-depth pipelines.
+
+CIFAR-100 example:
+
+```bash
+cd dropout/cifar_dropout
+python run_cifar_dropout_experiment.py \
+  --depth 110 \
+  --epochs 300 \
+  --batch 512 \
+  --pL 0.5 \
+  --data-dir /path/to/cifar-100-root \
+  --out results/cifar100_dropout \
+  --seeds 129143,363801,548357
+```
+
+Bottleneck example:
+
+```bash
+cd dropout/bottleneck_dropout
+python run_bottleneck_dropout_experiment.py \
+  --depth 101 \
+  --epochs 200 \
+  --batch 256 \
+  --pL 0.5 \
+  --lr 0.1 \
+  --data-dir /path/to/dataset_root \
+  --out results/dataset_dropout \
+  --seeds 129143,363801,548357
+```
+
+Full documentation for the residual-dropout code, output layouts, and SLURM
+launchers is in [`dropout/README.md`](dropout/README.md).
 
 ## Generated outputs
 
