@@ -1,0 +1,18 @@
+# Python bytecode and local caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Experiment outputs and model checkpoints
+checkpoints/
+**/checkpoints/
+*.pth
+*.pt
+*.ckpt
+
+predictions/
+**/predictions/
+*.pth
+*.pt
+*.ckpt
