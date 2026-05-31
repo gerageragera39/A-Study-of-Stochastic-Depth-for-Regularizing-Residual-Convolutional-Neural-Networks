@@ -21,3 +21,7 @@ dataset/
 logs/
 *.out
 *.err
+
+.omx/
+.venv/
+result_csvs/
