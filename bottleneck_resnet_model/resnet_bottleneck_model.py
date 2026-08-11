@@ -12,7 +12,9 @@ three experimental conditions:
 
 The stochastic-depth algorithms are intentionally implemented explicitly in the
 block forward pass so that the computational difference between per-batch and
-per-sample stochastic depth remains visible and auditable.
+per-sample stochastic depth remains visible and auditable.  Survival probabilities
+use ``survival_prob_l = 1 - (l / L) * (1 - pL)``, with one-based ``l`` from 1 to
+``L``; for zero-based Python indices, ``l = current_block + 1``.
 """
 
 from dataclasses import dataclass
@@ -106,11 +108,9 @@ class BottleneckBlock(nn.Module):
         self.relu3 = nn.ReLU(inplace=True)
         self.conv3 = nn.Conv2d(out_channels, self.expanded_channels, kernel_size=1, bias=False)
 
-    def _residual(self, x: torch.Tensor) -> torch.Tensor:
-        """Evaluate the bottleneck residual branch."""
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+    def _residual_from_preact(self, preact: torch.Tensor) -> torch.Tensor:
+        """Evaluate the bottleneck residual convolutions from pre-activation."""
+        out = self.conv1(preact)
 
         out = self.bn2(out)
         out = self.relu2(out)
@@ -121,27 +121,43 @@ class BottleneckBlock(nn.Module):
         out = self.conv3(out)
         return out
 
+    def _residual(self, x: torch.Tensor) -> torch.Tensor:
+        """Pre-activate the input and evaluate the bottleneck residual branch."""
+        preact = self.relu1(self.bn1(x))
+        return self._residual_from_preact(preact)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Apply the residual block under the selected stochastic-depth mode."""
-        identity = x if self.downsample is None else self.downsample(x)
+        if self.downsample is None:
+            preact = None
+            identity = x
+        else:
+            preact = self.relu1(self.bn1(x))
+            identity = self.downsample(preact)
 
         if not self.training or self.survival_prob >= 1.0 or self.stochastic_depth_mode == "none":
-            return identity + self._residual(x)
+            residual = self._residual_from_preact(preact) if preact is not None else self._residual(x)
+            return identity + residual
 
         if self.stochastic_depth_mode == "per_batch":
             # A single Bernoulli trial controls the block for the full mini-batch.
             # Dropping the block returns the shortcut without evaluating residual
             # convolutions, which is the intended computational saving.
-            if torch.rand(1, device=x.device) < self.survival_prob:
-                return identity + self._residual(x) / self.survival_prob
+            if torch.rand(()).item() < self.survival_prob:
+                residual = self._residual_from_preact(preact) if preact is not None else self._residual(x)
+                return identity + residual / self.survival_prob
             return identity
 
         if self.stochastic_depth_mode == "per_sample":
             # The residual branch is fully evaluated.  Independent sample-wise
             # masks are then applied, preserving the expected residual magnitude.
-            out = self._residual(x)
+            out = self._residual_from_preact(preact) if preact is not None else self._residual(x)
             mask_shape = (x.shape[0], 1, 1, 1)
-            mask = torch.empty(mask_shape, device=x.device).bernoulli_(self.survival_prob)
+            mask = torch.empty(
+                mask_shape,
+                device=out.device,
+                dtype=out.dtype,
+            ).bernoulli_(self.survival_prob)
             return identity + (out / self.survival_prob) * mask
 
         raise RuntimeError(f"Unsupported stochastic-depth mode: {self.stochastic_depth_mode}")
@@ -198,15 +214,14 @@ class ResNetBottleneck(nn.Module):
         downsample = None
 
         if stride != 1 or in_channels != out_channels * BottleneckBlock.expansion:
-            downsample = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels * BottleneckBlock.expansion, kernel_size=1, stride=stride, bias=False),
-                nn.BatchNorm2d(out_channels * BottleneckBlock.expansion),
+            downsample = nn.Conv2d(
+                in_channels, out_channels * BottleneckBlock.expansion, kernel_size=1, stride=stride, bias=False
             )
 
         for i in range(num_blocks):
             if self.sd_on:
                 current_block = block_idx + i
-                survival_prob = 1.0 - (current_block / (total_blocks - 1)) * (1.0 - self.final_survival_prob)
+                survival_prob = 1.0 - ((current_block + 1) / total_blocks) * (1.0 - self.final_survival_prob)
             else:
                 survival_prob = 1.0
 

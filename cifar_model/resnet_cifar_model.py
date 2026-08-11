@@ -14,8 +14,10 @@ conditions while keeping the residual-block computations themselves unchanged:
    computations.
 
 The survival probabilities follow the linear schedule from the stochastic-depth
-literature: the first residual block has survival probability 1.0 and the last
-residual block has ``final_survival_prob``.
+literature: ``survival_prob_l = 1 - (l / L) * (1 - pL)``.  Here ``l`` is
+one-based from 1 to ``L``; for zero-based Python indices, ``l = block_idx + 1``.
+The conceptual input ``H_0`` has probability 1.0, while the first residual block
+has probability ``1 - (1 / L) * (1 - pL)``.
 """
 
 from dataclasses import dataclass
@@ -115,21 +117,20 @@ class ResNetBlock(nn.Module):
 
         # The shortcut performs projection only when spatial resolution or the
         # number of channels changes.  Otherwise, it is an identity mapping.
-        if stride != 1 or in_channels != out_channels:
-            self.shortcut = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"),
-                nn.BatchNorm2d(out_channels),
+        self.projection = stride != 1 or in_channels != out_channels
+        if self.projection:
+            self.shortcut = nn.Conv2d(
+                in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"
             )
         else:
             self.shortcut = nn.Identity()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return ``shortcut(x) + residual(x)`` with optional per-sample masking."""
-        shortcut = self.shortcut(x)
+        preact = self.relu1(self.bn1(x))
+        shortcut = self.shortcut(preact) if self.projection else x
 
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+        out = self.conv1(preact)
 
         out = self.bn2(out)
         out = self.relu2(out)
@@ -137,7 +138,11 @@ class ResNetBlock(nn.Module):
 
         if self.training and self.survival_prob < 1.0:
             mask_shape = (x.shape[0], 1, 1, 1)
-            mask = torch.empty(mask_shape, device=x.device).bernoulli_(self.survival_prob)
+            mask = torch.empty(
+                mask_shape,
+                device=out.device,
+                dtype=out.dtype,
+            ).bernoulli_(self.survival_prob)
             out = (out / self.survival_prob) * mask
 
         return shortcut + out
@@ -183,35 +188,41 @@ class ResNetBlockBatchDrop(nn.Module):
             padding_mode="zeros",
         )
 
-        if stride != 1 or in_channels != out_channels:
-            self.shortcut = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"),
-                nn.BatchNorm2d(out_channels),
+        self.projection = stride != 1 or in_channels != out_channels
+        if self.projection:
+            self.shortcut = nn.Conv2d(
+                in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"
             )
         else:
             self.shortcut = nn.Identity()
 
-    def _residual(self, x: torch.Tensor) -> torch.Tensor:
-        """Evaluate the residual branch exactly once."""
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+    def _residual_from_preact(self, preact: torch.Tensor) -> torch.Tensor:
+        """Evaluate the residual convolutions from a pre-activated input."""
+        out = self.conv1(preact)
 
         out = self.bn2(out)
         out = self.relu2(out)
         out = self.conv2(out)
         return out
 
+    def _residual(self, x: torch.Tensor) -> torch.Tensor:
+        """Pre-activate the input and evaluate the residual branch exactly once."""
+        preact = self.relu1(self.bn1(x))
+        return self._residual_from_preact(preact)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return the shortcut only when the whole mini-batch drops the block."""
-        shortcut = self.shortcut(x)
+        preact = self.relu1(self.bn1(x)) if self.projection else None
+        shortcut = self.shortcut(preact) if preact is not None else x
 
         if self.training and self.survival_prob < 1.0:
-            if torch.rand(1, device=x.device) < self.survival_prob:
-                return shortcut + self._residual(x) / self.survival_prob
+            if torch.rand(()).item() < self.survival_prob:
+                residual = self._residual_from_preact(preact) if preact is not None else self._residual(x)
+                return shortcut + residual / self.survival_prob
             return shortcut
 
-        return shortcut + self._residual(x)
+        residual = self._residual_from_preact(preact) if preact is not None else self._residual(x)
+        return shortcut + residual
 
 
 class ResNetCIFAR(nn.Module):
@@ -238,7 +249,7 @@ class ResNetCIFAR(nn.Module):
                 stride = 1 if block_in_stage == 0 and stage == 0 else 2 if block_in_stage == 0 else 1
 
                 if config.sd_on:
-                    survival_prob = 1.0 - (block_idx / (total_blocks - 1)) * (1.0 - config.final_survival_prob)
+                    survival_prob = 1.0 - ((block_idx + 1) / total_blocks) * (1.0 - config.final_survival_prob)
                     block_idx += 1
                 else:
                     survival_prob = 1.0

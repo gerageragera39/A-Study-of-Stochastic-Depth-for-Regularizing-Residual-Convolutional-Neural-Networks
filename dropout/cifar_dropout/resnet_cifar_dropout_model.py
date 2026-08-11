@@ -6,13 +6,13 @@ evaluated, then one ``nn.Dropout`` layer is applied to the branch output
 immediately before adding the shortcut.  There is no stochastic branching or
 residual-computation skipping; dropout alone provides the regularization.
 
-Drop rates follow the same global linear block schedule as the stochastic-depth
-survival probabilities, mirrored around ``pL``::
+Drop rates use the schedule complementary to stochastic-depth survival::
 
-    drop_rate_l = (1.0 - pL) * (l / (L - 1))
+    survival_prob_l = 1 - (l / L) * (1 - pL)
+    drop_rate_l = (l / L) * (1 - pL)
 
-where ``l`` is the global zero-based residual-block index and ``L`` is the total
-number of residual blocks in the network.
+Here ``l`` is one-based from 1 to ``L``.  For the zero-based Python block index,
+``l = block_idx + 1``.
 """
 
 from dataclasses import dataclass
@@ -76,21 +76,20 @@ class ResNetBlockDropout(nn.Module):
         )
         self.dropout = nn.Dropout(p=drop_rate)
 
-        if stride != 1 or in_channels != out_channels:
-            self.shortcut = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"),
-                nn.BatchNorm2d(out_channels),
+        self.projection = stride != 1 or in_channels != out_channels
+        if self.projection:
+            self.shortcut = nn.Conv2d(
+                in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"
             )
         else:
             self.shortcut = nn.Identity()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return ``shortcut(x) + dropout(residual(x))``."""
-        identity = self.shortcut(x)
+        preact = self.relu1(self.bn1(x))
+        identity = self.shortcut(preact) if self.projection else x
 
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+        out = self.conv1(preact)
 
         out = self.bn2(out)
         out = self.relu2(out)
@@ -120,7 +119,7 @@ class ResNetCIFARDropout(nn.Module):
         for stage, out_channels in enumerate(filters_list):
             for block_in_stage in range(blocks_per_stage):
                 stride = 1 if block_in_stage == 0 and stage == 0 else 2 if block_in_stage == 0 else 1
-                drop_rate = (1.0 - config.pL) * (block_idx / (total_blocks - 1))
+                drop_rate = ((block_idx + 1) / total_blocks) * (1.0 - config.pL)
                 block_idx += 1
 
                 layers.append(ResNetBlockDropout(in_channels, out_channels, stride, drop_rate))

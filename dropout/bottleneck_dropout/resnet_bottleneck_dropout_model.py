@@ -6,13 +6,13 @@ always evaluated, then one ``nn.Dropout`` layer is applied to the branch output
 immediately before the shortcut addition.  There is no stochastic branching or
 residual-computation skipping; dropout handles regularization.
 
-Drop rates follow the same global linear block schedule as the stochastic-depth
-survival probabilities, mirrored around ``pL``::
+Drop rates use the schedule complementary to stochastic-depth survival::
 
-    drop_rate_l = (1.0 - pL) * (l / (L - 1))
+    survival_prob_l = 1 - (l / L) * (1 - pL)
+    drop_rate_l = (l / L) * (1 - pL)
 
-where ``l`` is the global zero-based residual-block index across all stages and
-``L`` is the total number of residual blocks in the network.
+Here ``l`` is one-based from 1 to ``L``.  For the zero-based Python block index,
+``l = current_block + 1``.
 """
 
 from dataclasses import dataclass
@@ -74,11 +74,9 @@ class BottleneckBlockDropout(nn.Module):
         self.conv3 = nn.Conv2d(out_channels, self.expanded_channels, kernel_size=1, bias=False)
         self.dropout = nn.Dropout(p=drop_rate)
 
-    def _residual(self, x: torch.Tensor) -> torch.Tensor:
-        """Evaluate the bottleneck residual branch."""
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+    def _residual_from_preact(self, preact: torch.Tensor) -> torch.Tensor:
+        """Evaluate the bottleneck residual convolutions from pre-activation."""
+        out = self.conv1(preact)
 
         out = self.bn2(out)
         out = self.relu2(out)
@@ -89,10 +87,16 @@ class BottleneckBlockDropout(nn.Module):
         out = self.conv3(out)
         return out
 
+    def _residual(self, x: torch.Tensor) -> torch.Tensor:
+        """Pre-activate the input and evaluate the bottleneck residual branch."""
+        preact = self.relu1(self.bn1(x))
+        return self._residual_from_preact(preact)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return ``shortcut(x) + dropout(residual(x))``."""
-        identity = x if self.downsample is None else self.downsample(x)
-        out = self._residual(x)
+        preact = self.relu1(self.bn1(x))
+        identity = x if self.downsample is None else self.downsample(preact)
+        out = self._residual_from_preact(preact)
         out = self.dropout(out)
         return identity + out
 
@@ -146,14 +150,13 @@ class ResNetBottleneckDropout(nn.Module):
         downsample = None
 
         if stride != 1 or in_channels != out_channels * BottleneckBlockDropout.expansion:
-            downsample = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels * BottleneckBlockDropout.expansion, kernel_size=1, stride=stride, bias=False),
-                nn.BatchNorm2d(out_channels * BottleneckBlockDropout.expansion),
+            downsample = nn.Conv2d(
+                in_channels, out_channels * BottleneckBlockDropout.expansion, kernel_size=1, stride=stride, bias=False
             )
 
         for i in range(num_blocks):
             current_block = block_idx + i
-            drop_rate = (1.0 - self.pL) * (current_block / (total_blocks - 1))
+            drop_rate = ((current_block + 1) / total_blocks) * (1.0 - self.pL)
             block_downsample = downsample if i == 0 else None
             block_stride = stride if i == 0 else 1
             layers.append(BottleneckBlockDropout(in_channels, out_channels, block_stride, drop_rate, block_downsample))

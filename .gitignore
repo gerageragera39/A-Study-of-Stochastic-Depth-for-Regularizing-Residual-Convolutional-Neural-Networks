@@ -3,25 +3,53 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 
-# Experiment outputs and model checkpoints
-results/
+# Virtual environments and local tooling
+.venv/
+venv/
+env/
+ENV/
+
+# Local datasets and generated split metadata
+/data/*
+/data/raw/
+/data/processed/
+/data/archives/
+!/data/splits/
+/data/splits/**
+!/data/splits/*/
+!/data/splits/*/normalization.json
+/data_archives/
+/data_original/
+
+# Experiment outputs, checkpoints, and generated analysis artifacts
+/results/
+/results_benchmark/
+/downloads
+/temporary_smoke/
 **/results/
+/checkpoints/
+**/checkpoints/
+/cifar_bias_variance_experiment/bias_var_results/
 *.pth
 *.pt
 *.ckpt
+*.npz
 
-# Local datasets
-cifar_model/data/
-bottleneck_resnet_model/dataset/
-data/
-dataset/
-
-# Logs
+# SLURM and runtime logs
+/slurm_logs/
 logs/
 *.out
 *.err
+*.log
 
-.omx/
-.venv/
+# Temporary files
+*.tmp
+*.temp
+.tmp/
+tmp/
+.DS_Store
 result_csvs/
+normalization.json

@@ -74,6 +74,7 @@ echo "Launching run_bottleneck_dropout_experiment.py..."
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 
 srun python -u "$PROJECT_DIR/run_bottleneck_dropout_experiment.py" \
+    --dataset caltech256 \
     --depth $DEPTH \
     --epochs $EPOCHS \
     --batch $BATCH_SIZE \

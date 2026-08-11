@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "data_root": "data",
+  "processed_root": "data/processed",
+  "splits_root": "data/splits",
+  "archives_root": "data/archives",
+  "default_split_seed": 42,
+  "default_link_mode": "copy",
+  "image_preprocessing": {
+    "target_size": 224,
+    "resize_shorter_side": 224,
+    "center_crop": 224,
+    "color_mode": "RGB",
+    "interpolation": "bilinear",
+    "source": "bottleneck_resnet_model.data_loader.IMAGE_SIZE=224; torchvision/PIL bilinear default for deterministic resize"
+  },
+  "datasets": {
+    "cifar100": {
+      "kind": "cifar100_pickle",
+      "raw_path": "data/cifar100",
+      "torchvision_root": "data",
+      "split_policy": "official_train_stratified_450_50_per_class_official_test_untouched",
+      "train_per_class": 450,
+      "val_per_class": 50,
+      "num_classes": 100
+    },
+    "caltech256": {
+      "kind": "folder_classification",
+      "raw_path": "data/caltech256",
+      "split_policy": "exclude_clutter_and_exact_duplicate_conflicts_then_stratified_70_15_15",
+      "ratios": {
+        "train": 0.7,
+        "val": 0.15,
+        "test": 0.15
+      },
+      "exclude_class_names": [
+        "257.clutter"
+      ],
+      "class_decision": "Use 256 object classes by default; clutter is excluded explicitly and recorded in split_config.json.",
+      "include_clutter": false
+    },
+    "google4": {
+      "kind": "folder_classification",
+      "raw_path": "data/google4",
+      "split_policy": "merge_labeled_folders_deduplicate_then_stratified_80_10_10",
+      "ratios": {
+        "train": 0.8,
+        "val": 0.1,
+        "test": 0.1
+      },
+      "canonical_classes": [
+        "architecture",
+        "art and culture",
+        "food",
+        "travel and adventure"
+      ],
+      "class_aliases": {
+        "architecure": "architecture",
+        "architecture": "architecture",
+        "art and culture": "art and culture",
+        "food": "food",
+        "food and d rinks": "food",
+        "food and drinks": "food",
+        "travel and adventure": "travel and adventure",
+        "travel and  adventure": "travel and adventure"
+      },
+      "unlabeled_demo_folder": "unlabeled_demo"
+    },
+    "oxford102": {
+      "kind": "folder_existing_split",
+      "raw_path": "data/flower102",
+      "split_policy": "preserve_existing_train_val_or_valid_test_no_resplit",
+      "expected_counts": {
+        "train": 6552,
+        "val": 818,
+        "test": 819
+      },
+      "validation_folder_aliases": [
+        "val",
+        "valid"
+      ]
+    },
+    "stanford120": {
+      "kind": "stanford_dogs",
+      "raw_path": "data/stanford120",
+      "split_policy": "official_train_test_required_when_metadata_maps",
+      "metadata_candidates": {
+        "train": [
+          "train_list.mat",
+          "train_data.mat"
+        ],
+        "test": [
+          "test_list.mat",
+          "test_data.mat"
+        ]
+      },
+      "official_train_val_ratios": {
+        "train": 0.9,
+        "val": 0.1
+      },
+      "fallback_ratios": {
+        "train": 0.7,
+        "val": 0.15,
+        "test": 0.15
+      }
+    }
+  }
+}

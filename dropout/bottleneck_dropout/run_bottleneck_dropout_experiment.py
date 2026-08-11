@@ -9,6 +9,7 @@ import argparse
 import os
 import random
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -64,7 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch", type=int, default=64, help="Mini-batch size.")
     parser.add_argument("--pL", type=float, default=0.5, help="Final survival-probability analog; max dropout rate is 1 - pL.")
     parser.add_argument("--out", type=str, default="results", help="Output directory.")
+    parser.add_argument("--dataset", choices=("caltech256", "google4", "oxford102", "stanford120"), required=True, help="Dataset whose normalization statistics must be used.")
     parser.add_argument("--data-dir", type=str, default="dataset", help="Dataset root containing train and valid folders.")
+    parser.add_argument("--normalization-file", type=str, default=None, help="Defaults to data/splits/<dataset>/normalization.json.")
     parser.add_argument("--lr", type=float, default=0.1, help="Initial learning rate.")
     parser.add_argument("--num-seeds", "--num_seeds", dest="num_seeds", type=int, default=1, help="Number of random seeds to use.")
     parser.add_argument("--seeds", type=str, default=None, help="Comma-separated explicit seeds; '129143,363801,548357' matches the SD runs.")
@@ -77,7 +80,13 @@ def main() -> None:
     seeds = parse_seed_list(args.seeds, args.num_seeds)
     print(f"Seeds: {seeds}")
 
-    trainset, testset, num_classes = load_dataset_folder(data_dir=args.data_dir)
+    normalization_file = args.normalization_file or (
+        Path(__file__).resolve().parents[2] / "data" / "splits" / args.dataset / "normalization.json"
+    )
+    trainset, testset, num_classes = load_dataset_folder(
+        data_dir=args.data_dir,
+        normalization_file=normalization_file,
+    )
     trainloader, testloader = make_dataloaders_folder(trainset, testset, args.batch)
     print(f"\nDataset classes: {num_classes}")
     print(f"Training samples: {len(trainset)}; validation samples: {len(testset)}")

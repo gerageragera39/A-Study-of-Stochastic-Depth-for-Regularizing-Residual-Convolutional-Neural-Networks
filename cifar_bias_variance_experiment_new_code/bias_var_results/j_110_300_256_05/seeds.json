@@ -1,0 +1,10 @@
+{
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "recommended": "Use at least 5 and ideally 10 independent seeds for the final analysis."
+}

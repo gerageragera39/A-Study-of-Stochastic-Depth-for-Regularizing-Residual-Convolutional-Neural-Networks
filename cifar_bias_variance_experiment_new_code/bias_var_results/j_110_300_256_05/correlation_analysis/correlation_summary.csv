@@ -1,0 +1,16 @@
+analysis,x,y,n,pearson,spearman,expected_sign,interpretation
+pooled_all_conditions_all_epochs,brier,val_accuracy,3000,-0.959879594314889,-0.9144964169965606,negative,Lower Brier should be associated with higher accuracy.
+pooled_all_conditions_all_epochs,-brier,val_accuracy,3000,0.959879594314889,0.9144964169965606,positive,Higher -Brier means better probabilistic predictions.
+"condition=no_sd, all_epochs",brier,val_accuracy,1500,-0.9805900530863728,-0.8914939467883418,negative,Lower Brier should be associated with higher accuracy.
+"condition=no_sd, all_epochs",-brier,val_accuracy,1500,0.9805900530863728,0.8914939467883418,positive,Higher -Brier means better probabilistic predictions.
+"condition=sd_per_sample, all_epochs",brier,val_accuracy,1500,-0.9965346880506757,-0.9047993296023896,negative,Lower Brier should be associated with higher accuracy.
+"condition=sd_per_sample, all_epochs",-brier,val_accuracy,1500,0.9965346880506757,0.9047993296023896,positive,Higher -Brier means better probabilistic predictions.
+final_epoch_only_all_conditions,brier,val_accuracy,10,-0.9984743222475742,-0.9118583155200968,negative,Lower Brier should be associated with higher accuracy.
+final_epoch_only_all_conditions,-brier,val_accuracy,10,0.9984743222475742,0.9118583155200968,positive,Higher -Brier means better probabilistic predictions.
+"condition=no_sd, final_epoch_only",brier,val_accuracy,5,-0.3512550487818966,-0.3,negative,Lower Brier should be associated with higher accuracy.
+"condition=no_sd, final_epoch_only",-brier,val_accuracy,5,0.3512550487818966,0.3,positive,Higher -Brier means better probabilistic predictions.
+"condition=sd_per_sample, final_epoch_only",brier,val_accuracy,5,-0.925849121350508,-0.9746794344808964,negative,Lower Brier should be associated with higher accuracy.
+"condition=sd_per_sample, final_epoch_only",-brier,val_accuracy,5,0.925849121350508,0.9746794344808964,positive,Higher -Brier means better probabilistic predictions.
+epoch_demeaned_within_condition,brier_demeaned,accuracy_demeaned,3000,-0.9459616510720456,-0.9073627693100953,negative,Controls for epoch trend; more conservative.
+epoch_demeaned_within_condition,-brier_demeaned,accuracy_demeaned,3000,0.9459616510720456,0.9073627693100953,positive,Controls for epoch trend; more conservative.
+mean_of_per_seed_training_trajectory_correlations,-brier,val_accuracy,10,0.9886133201893481,0.8596933307169033,positive,Average correlation along individual seed training trajectories.

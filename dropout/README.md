@@ -20,14 +20,14 @@ dropped activation in these models does not skip convolutional work.
 
 The dropout models reuse the `pL` argument from the stochastic-depth experiments
 as a final survival-probability analog. The maximum dropout rate is `1 - pL`.
-For residual block `l` in a network with `L` residual blocks, the code assigns:
+For residual block `l` in a network with `L` residual blocks, the complementary schedules are:
 
 ```text
-drop_rate_l = (1.0 - pL) * (l / (L - 1))
+survival_prob_l = 1 - (l / L) * (1 - pL)
+drop_rate_l = (l / L) * (1 - pL)
 ```
 
-The first residual block therefore has dropout rate `0.0`, and the last residual
-block has dropout rate `1.0 - pL`.
+Here `l` is one-based from `1` to `L`; zero-based Python code uses `l = block_index + 1`. The conceptual input `H_0` has survival probability `1.0`. The first residual block has dropout rate `(1 / L) * (1 - pL)`, and the last residual block has dropout rate exactly `1 - pL`.
 
 ## Folder layout
 
