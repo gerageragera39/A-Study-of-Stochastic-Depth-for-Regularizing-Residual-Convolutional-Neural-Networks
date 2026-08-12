@@ -38,7 +38,7 @@ except Exception:  # pragma: no cover - standalone legacy fallback
     validate_checkpoint_file = None
 
 
-DEFAULT_CIFAR_SEEDS = [129143, 363801, 548357]
+DEFAULT_CIFAR_SEEDS = [111111, 129143, 222222, 363801, 548357]
 FINAL_SEED_THRESHOLD = 5
 
 

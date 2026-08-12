@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--dry-run" ]]; then
 fi
 
 if (( $# == 0 )); then
-    SEEDS=(20917)
+    SEEDS=(20917 723421 901344)
 else
     SEEDS=("$@")
 fi

@@ -12,7 +12,7 @@ if [[ "${1:-}" == "--dry-run" ]]; then
 fi
 
 if (( $# == 0 )); then
-    SEEDS=(20917)
+    SEEDS=(20917 723421 901344)
 else
     SEEDS=("$@")
 fi
@@ -54,9 +54,9 @@ CMD=(
     --batch-size 256
     --conditions no_sd sd_per_batch sd_per_sample dropout
     --seeds "${SEEDS[@]}"
-    --precision fp32
+    --precision bf16
     --epochs 300
-    --time 6:00:00
+    --time 8:00:00
     --active-results-root "$ACTIVE_ROOT"
     --conda-env "$CONDA_ENV"
 )

@@ -17,7 +17,7 @@ if [[ "${1:-}" == "--dry-run" ]]; then
 fi
 
 if (( $# == 0 )); then
-    SEEDS=(20917)
+    SEEDS=(20917 723421 901344)
 else
     SEEDS=("$@")
 fi
@@ -61,7 +61,7 @@ CMD=(
     --seeds "${SEEDS[@]}"
     --precision fp32
     --epochs 300
-    --time 20:00:00
+    --time 6:00:00
     --active-results-root "$ACTIVE_ROOT"
     --conda-env "$CONDA_ENV"
 )
