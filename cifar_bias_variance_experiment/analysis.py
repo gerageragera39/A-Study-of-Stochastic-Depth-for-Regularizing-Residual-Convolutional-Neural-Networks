@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+import json
 import os
 import re
 from itertools import combinations
@@ -182,6 +183,125 @@ def load_prob_runs(predictions_root: str, condition: str, epoch: int) -> tuple[n
     return np.stack(probs_list, axis=0), targets_ref, seeds, int(class_count or probs_list[0].shape[1])
 
 
+def _seed_epoch_files(predictions_root: str, condition: str) -> dict[int, dict[int, str]]:
+    result: dict[int, dict[int, str]] = {}
+    condition_dir = os.path.join(predictions_root, condition)
+    for seed_dir in sorted(glob.glob(os.path.join(condition_dir, "seed_*"))):
+        if not os.path.isdir(seed_dir):
+            continue
+        seed = _seed_from_dir(seed_dir)
+        epochs: dict[int, str] = {}
+        for path in glob.glob(os.path.join(seed_dir, "epoch_*_probs.npz")):
+            match = _EPOCH_RE.search(os.path.basename(path))
+            if match:
+                epochs[int(match.group(1))] = path
+        result[seed] = epochs
+    return result
+
+
+def _common_epoch(predictions_root: str, conditions: Iterable[str], fixed_epoch: int | None) -> int:
+    epoch_sets: list[set[int]] = []
+    for condition in conditions:
+        for epochs in _seed_epoch_files(predictions_root, condition).values():
+            epoch_sets.append(set(epochs))
+    if not epoch_sets:
+        raise FileNotFoundError(f"No probability files found under {predictions_root}")
+    common = set.intersection(*epoch_sets)
+    if fixed_epoch is not None:
+        if fixed_epoch not in common:
+            raise ValueError(f"Fixed common epoch {fixed_epoch} is not available for every selected seed and condition.")
+        return fixed_epoch
+    if not common:
+        raise ValueError("No common saved epoch exists across every selected seed and condition.")
+    return max(common)
+
+
+def _best_epoch_for_seed(output_dir: str, condition: str, seed: int) -> int:
+    selection_path = os.path.join(output_dir, "outputs", "predictions", condition, f"seed_{seed}", "checkpoint_selection.json")
+    if os.path.exists(selection_path):
+        with open(selection_path, "r", encoding="utf-8") as stream:
+            return int(json.load(stream)["best_validation_epoch"])
+    history_path = os.path.join(output_dir, "outputs", "histories", condition, f"seed_{seed}", "history.csv")
+    if not os.path.exists(history_path):
+        raise FileNotFoundError(f"Best-validation selection metadata is missing for condition={condition}, seed={seed}")
+    history = pd.read_csv(history_path)
+    valid = history.dropna(subset=["val_accuracy"])
+    if valid.empty:
+        raise ValueError(f"No validation rows in {history_path}")
+    best_value = valid["val_accuracy"].max()
+    return int(valid.loc[valid["val_accuracy"] == best_value, "epoch"].min())
+
+
+def _load_selected_prob_runs(
+    output_dir: str,
+    condition: str,
+    evaluation_mode: str,
+    common_epoch: int | None,
+) -> tuple[np.ndarray, np.ndarray, list[int], list[int], int]:
+    predictions_root = os.path.join(output_dir, "outputs", "predictions")
+    files = _seed_epoch_files(predictions_root, condition)
+    probs_list: list[np.ndarray] = []
+    targets_ref: np.ndarray | None = None
+    seeds: list[int] = []
+    epochs: list[int] = []
+    class_count = 0
+    for seed, available in sorted(files.items()):
+        epoch = _best_epoch_for_seed(output_dir, condition, seed) if evaluation_mode == "per_seed_best" else int(common_epoch)
+        if epoch not in available:
+            raise FileNotFoundError(f"Missing selected probability file for condition={condition}, seed={seed}, epoch={epoch}")
+        with np.load(available[epoch], allow_pickle=False) as data:
+            probs = np.asarray(data["probs"], dtype=np.float32)
+            targets = np.asarray(data["targets"], dtype=np.int64)
+            current_classes = int(data["class_count"]) if "class_count" in data.files else probs.shape[1]
+        if targets_ref is None:
+            targets_ref = targets
+            class_count = current_classes
+        elif not np.array_equal(targets_ref, targets):
+            raise ValueError(f"Target ordering mismatch for condition={condition}, seed={seed}")
+        probs_list.append(probs)
+        seeds.append(seed)
+        epochs.append(epoch)
+    if not probs_list or targets_ref is None:
+        raise FileNotFoundError(f"No selected probability runs for condition={condition}")
+    return np.stack(probs_list), targets_ref, seeds, epochs, class_count
+
+
+def aggregate_selected_checkpoint_metrics(
+    output_dir: str,
+    conditions: Iterable[str],
+    evaluation_mode: str = "final_epoch",
+    fixed_epoch: int | None = None,
+) -> pd.DataFrame:
+    """Aggregate one explicitly labelled checkpoint-selection mode."""
+    conditions = list(conditions)
+    if evaluation_mode not in {"final_epoch", "fixed_common_epoch", "per_seed_best"}:
+        raise ValueError(f"Unknown evaluation mode: {evaluation_mode}")
+    predictions_root = os.path.join(output_dir, "outputs", "predictions")
+    common_epoch = None
+    if evaluation_mode in {"final_epoch", "fixed_common_epoch"}:
+        common_epoch = _common_epoch(predictions_root, conditions, fixed_epoch if evaluation_mode == "fixed_common_epoch" else None)
+    rows: list[dict[str, float | int | str]] = []
+    for condition in conditions:
+        probs, targets, seeds, epochs, class_count = _load_selected_prob_runs(output_dir, condition, evaluation_mode, common_epoch)
+        decomposition = brier_bias_variance_decomposition(probs, targets, class_count)
+        rows.append(
+            {
+                "condition": condition,
+                "evaluation_mode": evaluation_mode,
+                "common_epoch": common_epoch if common_epoch is not None else "",
+                "selected_epochs": "|".join(f"{seed}:{epoch}" for seed, epoch in zip(seeds, epochs, strict=True)),
+                "checkpoint_analysis_label": "per-seed-selected checkpoint analysis" if evaluation_mode == "per_seed_best" else "common-epoch checkpoint analysis",
+                "num_seeds": len(seeds),
+                **decomposition,
+                **compute_ensemble_metrics(probs, targets),
+                "pairwise_vote_disagreement": compute_pairwise_disagreement(probs, targets),
+                "pairwise_kl": compute_pairwise_kl(probs),
+                "pairwise_cosine_distance": compute_pairwise_cosine_distance(probs),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def aggregate_condition_epoch_metrics(
     predictions_root: str,
     conditions: Iterable[str] | None = None,
@@ -220,12 +340,18 @@ def aggregate_condition_epoch_metrics(
     return pd.DataFrame(rows).sort_values(["condition", "epoch"]).reset_index(drop=True)
 
 
-def save_aggregate_outputs(output_dir: str, conditions: Iterable[str] | None = None) -> pd.DataFrame:
+def save_aggregate_outputs(
+    output_dir: str,
+    conditions: Iterable[str] | None = None,
+    evaluation_mode: str = "final_epoch",
+    fixed_epoch: int | None = None,
+) -> pd.DataFrame:
     """Aggregate predictions and save the requested CSV files."""
     predictions_root = os.path.join(output_dir, "outputs", "predictions")
     aggregate_dir = os.path.join(output_dir, "aggregate")
     os.makedirs(aggregate_dir, exist_ok=True)
-    df = aggregate_condition_epoch_metrics(predictions_root, conditions=conditions)
+    selected_conditions = list(conditions) if conditions is not None else [name for name in sorted(os.listdir(predictions_root)) if os.path.isdir(os.path.join(predictions_root, name))]
+    df = aggregate_condition_epoch_metrics(predictions_root, conditions=selected_conditions)
     main_path = os.path.join(aggregate_dir, "bias_variance_by_epoch.csv")
     for filename in ["bias_variance_by_epoch.csv", "final_bias_variance_summary.csv", "ensemble_metrics_by_epoch.csv", "disagreement_by_epoch.csv"]:
         existing_path = os.path.join(aggregate_dir, filename)
@@ -233,10 +359,12 @@ def save_aggregate_outputs(output_dir: str, conditions: Iterable[str] | None = N
             print(f"WARNING: Overwriting aggregate summary file: {existing_path}")
     df.to_csv(main_path, index=False)
 
-    if df.empty:
-        final_df = df.copy()
-    else:
-        final_df = df.loc[df.groupby("condition")["epoch"].idxmax()].sort_values("condition")
+    final_df = aggregate_selected_checkpoint_metrics(
+        output_dir,
+        selected_conditions,
+        evaluation_mode=evaluation_mode,
+        fixed_epoch=fixed_epoch,
+    ) if not df.empty else df.copy()
     final_df.to_csv(os.path.join(aggregate_dir, "final_bias_variance_summary.csv"), index=False)
 
     ensemble_cols = [
@@ -261,4 +389,4 @@ def save_aggregate_outputs(output_dir: str, conditions: Iterable[str] | None = N
         os.path.join(aggregate_dir, "disagreement_by_epoch.csv"), index=False
     )
     print(f"Aggregate metrics saved: {main_path}")
-    return df
+    return final_df

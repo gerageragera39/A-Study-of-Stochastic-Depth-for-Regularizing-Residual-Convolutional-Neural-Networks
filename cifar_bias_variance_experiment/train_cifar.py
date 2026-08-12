@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import json
 import time
 from dataclasses import dataclass
 
@@ -11,17 +12,35 @@ import pandas as pd
 import torch
 import torch.nn as nn
 
-from analysis import compute_ece
-from data_loader import load_cifar100_dataset, make_dataloaders
-from gradient_logging import (
-    BackwardSignalMonitor,
-    iter_residual_blocks,
-    parameter_grad_norms_by_block,
-    summarize_gradient_profile,
-    update_to_weight_ratio_by_block,
-)
-from resnet_cifar_model import ResNetCIFAR
-from utils import adjust_learning_rate, create_cifar_optimizer, set_seed
+try:
+    from .analysis import compute_ece
+    from .data_loader import load_cifar100_split_datasets, make_split_dataloaders, load_cifar100_dataset, make_dataloaders
+    from .gradient_logging import (
+        BackwardSignalMonitor,
+        iter_residual_blocks,
+        parameter_grad_norms_by_block,
+        summarize_gradient_profile,
+        update_to_weight_ratio_by_block,
+    )
+    from .resnet_cifar_model import ResNetCIFAR
+    from .utils import adjust_learning_rate, create_cifar_optimizer, set_seed
+except ImportError:  # pragma: no cover - direct script fallback
+    from analysis import compute_ece
+    from data_loader import load_cifar100_split_datasets, make_split_dataloaders, load_cifar100_dataset, make_dataloaders
+    from gradient_logging import (
+        BackwardSignalMonitor,
+        iter_residual_blocks,
+        parameter_grad_norms_by_block,
+        summarize_gradient_profile,
+        update_to_weight_ratio_by_block,
+    )
+    from resnet_cifar_model import ResNetCIFAR
+    from utils import adjust_learning_rate, create_cifar_optimizer, set_seed
+
+try:
+    from cifar_model.model_factory import build_cifar_model
+except Exception:  # pragma: no cover - main accuracy pipeline may be unavailable for legacy standalone use
+    build_cifar_model = None
 
 
 torch.set_float32_matmul_precision("high")
@@ -78,7 +97,7 @@ def _probability_metrics(probs: np.ndarray, targets: np.ndarray) -> dict[str, fl
     }
 
 
-def collect_validation_probabilities(model, loader, criterion, device: torch.device, use_amp: bool):
+def collect_validation_probabilities(model, loader, criterion, device: torch.device, precision: str = "fp32"):
     """Evaluate the validation/test loader and return metrics, probabilities, and targets."""
     model.eval()
     total_loss = 0.0
@@ -86,7 +105,9 @@ def collect_validation_probabilities(model, loader, criterion, device: torch.dev
     correct = 0
     probs_batches: list[np.ndarray] = []
     target_batches: list[np.ndarray] = []
-    with torch.no_grad(), torch.amp.autocast(device_type=device.type, enabled=use_amp):
+    autocast_enabled = device.type == "cuda" and precision != "fp32"
+    autocast_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
+    with torch.no_grad(), torch.amp.autocast(device_type=device.type, dtype=autocast_dtype, enabled=autocast_enabled):
         for data, target in loader:
             data = data.to(device, non_blocking=True)
             target = target.to(device, non_blocking=True)
@@ -180,16 +201,20 @@ def _make_gradient_rows(model, monitor, condition: str, seed: int, epoch: int, b
 
 def train_single_model_cifar100(
     config,
-    data_dir: str = "./data",
+    data_dir: str = "data/processed/cifar100",
     condition: str | None = None,
     condition_label: str | None = None,
     root_output_dir: str | None = None,
     eval_every: int = 1,
-    save_probs_every: int = 1,
+    save_probs_every: int | None = None,
     gradient_log_every: int = 50,
-    compile_model: bool = True,
+    compile_model: bool = False,
     skip_gradient_logging: bool = False,
     prob_dtype: str = "float16",
+    split_dir: str = "data/splits/cifar100",
+    use_prepared_split: bool = True,
+    num_workers: int | None = None,
+    precision: str = "fp32",
 ):
     """Train one model, save per-run history, probabilities, gradient logs, and checkpoint."""
     set_seed(config.seed)
@@ -197,19 +222,34 @@ def train_single_model_cifar100(
     condition_label = condition_label or condition
     root_output_dir = root_output_dir or config.output_dir
     eval_every = max(1, int(eval_every))
-    save_probs_every = max(1, int(save_probs_every))
+    save_probs_every = None if save_probs_every in (None, 0) else max(1, int(save_probs_every))
     gradient_log_every = max(1, int(gradient_log_every))
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    use_amp = _autocast_enabled(device)
+    autocast_enabled = device.type == "cuda" and precision != "fp32"
+    autocast_dtype = torch.bfloat16 if precision == "bf16" else torch.float16
     print(f"Using device: {device}")
 
-    trainset, testset = load_cifar100_dataset(data_dir=data_dir)
-    trainloader, testloader = make_dataloaders(trainset, testset, config.batch_size)
-    print("\nCIFAR-100 classes: 100")
-    print(f"Training samples: {len(trainset)}; test samples: {len(testset)}")
+    if use_prepared_split:
+        trainset, valset, official_testset = load_cifar100_split_datasets(data_dir=data_dir, split_dir=split_dir)
+        loader_generator = torch.Generator()
+        loader_generator.manual_seed(int(config.seed))
+        trainloader, valloader, _testloader = make_split_dataloaders(
+            trainset, valset, official_testset, config.batch_size, num_workers=num_workers, generator=loader_generator
+        )
+        print("\nCIFAR-100 classes: 100")
+        print(f"Training samples: {len(trainset)}; validation samples: {len(valset)}; official test samples: {len(official_testset)}")
+    else:
+        trainset, testset = load_cifar100_dataset(data_dir=data_dir)
+        trainloader, valloader = make_dataloaders(trainset, testset, config.batch_size, num_workers=num_workers)
+        print("WARNING: using legacy official test evaluation split; this is not valid for new thesis results.")
 
-    model = ResNetCIFAR(config, num_classes=100).to(device)
+    if condition == "dropout":
+        if build_cifar_model is None:
+            raise RuntimeError("dropout condition requires the main cifar_model.model_factory module.")
+        model = build_cifar_model(condition="dropout", seed=int(config.seed), depth=int(config.depth), pL=float(config.final_survival_prob), num_classes=100).to(device)
+    else:
+        model = ResNetCIFAR(config, num_classes=100).to(device)
     gradient_enabled = not skip_gradient_logging
     if compile_model and gradient_enabled:
         print("WARNING: Disabling torch.compile because gradient monitoring is enabled. Use --compile-with-gradient-logging to override.")
@@ -224,7 +264,10 @@ def train_single_model_cifar100(
 
     optimizer = create_cifar_optimizer(model.parameters())
     criterion = nn.CrossEntropyLoss()
-    scaler = torch.amp.GradScaler(enabled=use_amp)
+    try:
+        scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda" and precision == "fp16"))
+    except TypeError:  # pragma: no cover - older PyTorch compatibility
+        scaler = torch.amp.GradScaler(enabled=(device.type == "cuda" and precision == "fp16"))
 
     history_dir = os.path.join(root_output_dir, "outputs", "histories", condition, f"seed_{config.seed}")
     prediction_dir = os.path.join(root_output_dir, "outputs", "predictions", condition, f"seed_{config.seed}")
@@ -247,6 +290,9 @@ def train_single_model_cifar100(
     epoch_times: list[float] = []
     history_rows: list[dict[str, float | int]] = []
     logged_batches = 0
+    best_val_accuracy = -float("inf")
+    best_val_loss = float("inf")
+    best_epoch = 0
     monitor = BackwardSignalMonitor(model) if gradient_enabled else None
     if monitor is not None:
         monitor.register()
@@ -265,7 +311,7 @@ def train_single_model_cifar100(
                 target = target.to(device, non_blocking=True)
                 optimizer.zero_grad(set_to_none=True)
 
-                with torch.amp.autocast(device_type=device.type, enabled=use_amp):
+                with torch.amp.autocast(device_type=device.type, dtype=autocast_dtype, enabled=autocast_enabled):
                     output = model(data)
                     loss = criterion(output, target)
 
@@ -327,7 +373,8 @@ def train_single_model_cifar100(
             train_loss = train_loss_sum / max(total_train, 1)
             train_acc = correct_train / max(total_train, 1)
             eval_due = (epoch % eval_every == 0) or (epoch == config.epochs)
-            save_probs_due = (epoch % save_probs_every == 0) or (epoch == config.epochs)
+            periodic_probs_due = save_probs_every is not None and (epoch % save_probs_every == 0)
+            save_probs_due = periodic_probs_due or (epoch == config.epochs)
 
             val_metrics = {
                 "val_loss": np.nan,
@@ -339,7 +386,22 @@ def train_single_model_cifar100(
                 "val_ece": np.nan,
             }
             if eval_due:
-                val_metrics, probs_np, targets_np = collect_validation_probabilities(model, testloader, criterion, device, use_amp)
+                val_metrics, probs_np, targets_np = collect_validation_probabilities(model, valloader, criterion, device, precision=precision)
+                improved = (
+                    val_metrics["val_accuracy"] > best_val_accuracy
+                    or (val_metrics["val_accuracy"] == best_val_accuracy and val_metrics["val_loss"] < best_val_loss)
+                )
+                if improved:
+                    previous_best_epoch = best_epoch
+                    if previous_best_epoch and (save_probs_every is None or previous_best_epoch % save_probs_every != 0):
+                        previous_path = os.path.join(prediction_dir, f"epoch_{previous_best_epoch:03d}_probs.npz")
+                        if os.path.exists(previous_path):
+                            os.remove(previous_path)
+                    best_val_accuracy = float(val_metrics["val_accuracy"])
+                    best_val_loss = float(val_metrics["val_loss"])
+                    best_epoch = int(epoch)
+                    prob_path = os.path.join(prediction_dir, f"epoch_{epoch:03d}_probs.npz")
+                    _save_probabilities(probs_np, targets_np, prob_path, epoch, config.seed, condition, 100, prob_dtype)
                 if save_probs_due:
                     prob_path = os.path.join(prediction_dir, f"epoch_{epoch:03d}_probs.npz")
                     _save_probabilities(probs_np, targets_np, prob_path, epoch, config.seed, condition, 100, prob_dtype)
@@ -396,4 +458,8 @@ def train_single_model_cifar100(
     print(f"Average batch time: {avg_batch_time:.4f} seconds")
     print(f"History saved: {history_path}")
     print(f"Model saved: {model_path}")
+    print(f"Best validation epoch for saved probabilities: {best_epoch}")
+    selection_path = os.path.join(prediction_dir, "checkpoint_selection.json")
+    with open(selection_path, "w", encoding="utf-8") as stream:
+        json.dump({"best_validation_epoch": int(best_epoch), "final_epoch": int(config.epochs)}, stream, indent=2)
     return log_df, total_train_time, avg_batch_time

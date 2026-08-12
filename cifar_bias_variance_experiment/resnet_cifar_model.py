@@ -1,4 +1,9 @@
-"""ResNet models for CIFAR-100 stochastic-depth bias-variance experiments."""
+"""ResNet models for CIFAR-100 stochastic-depth bias-variance experiments.
+
+Survival probabilities use ``survival_prob_l = 1 - (l / L) * (1 - pL)``, where
+``l`` is one-based from 1 to ``L``.  For zero-based Python indices,
+``l = block_idx + 1``.
+"""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -84,27 +89,30 @@ class ResNetBlock(nn.Module):
             padding_mode="zeros",
         )
 
-        if stride != 1 or in_channels != out_channels:
-            self.shortcut = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"),
-                nn.BatchNorm2d(out_channels),
+        self.projection = stride != 1 or in_channels != out_channels
+        if self.projection:
+            self.shortcut = nn.Conv2d(
+                in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"
             )
         else:
             self.shortcut = nn.Identity()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        shortcut = self.shortcut(x)
+        preact = self.relu1(self.bn1(x))
+        shortcut = self.shortcut(preact) if self.projection else x
 
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+        out = self.conv1(preact)
         out = self.bn2(out)
         out = self.relu2(out)
         out = self.conv2(out)
 
         if self.training and self.survival_prob < 1.0:
             mask_shape = (x.shape[0], 1, 1, 1)
-            mask = torch.empty(mask_shape, device=x.device).bernoulli_(self.survival_prob)
+            mask = torch.empty(
+                mask_shape,
+                device=out.device,
+                dtype=out.dtype,
+            ).bernoulli_(self.survival_prob)
             out = (out / self.survival_prob) * mask
 
         return shortcut + out
@@ -157,30 +165,35 @@ class ResNetBlockBatchDrop(nn.Module):
             padding_mode="zeros",
         )
 
-        if stride != 1 or in_channels != out_channels:
-            self.shortcut = nn.Sequential(
-                nn.Conv2d(in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"),
-                nn.BatchNorm2d(out_channels),
+        self.projection = stride != 1 or in_channels != out_channels
+        if self.projection:
+            self.shortcut = nn.Conv2d(
+                in_channels, out_channels, kernel_size=1, stride=stride, bias=False, padding_mode="zeros"
             )
         else:
             self.shortcut = nn.Identity()
 
-    def _residual(self, x: torch.Tensor) -> torch.Tensor:
-        out = self.bn1(x)
-        out = self.relu1(out)
-        out = self.conv1(out)
+    def _residual_from_preact(self, preact: torch.Tensor) -> torch.Tensor:
+        out = self.conv1(preact)
         out = self.bn2(out)
         out = self.relu2(out)
         out = self.conv2(out)
         return out
 
+    def _residual(self, x: torch.Tensor) -> torch.Tensor:
+        preact = self.relu1(self.bn1(x))
+        return self._residual_from_preact(preact)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        shortcut = self.shortcut(x)
+        preact = self.relu1(self.bn1(x)) if self.projection else None
+        shortcut = self.shortcut(preact) if preact is not None else x
         if self.training and self.survival_prob < 1.0:
-            if torch.rand(1, device=x.device) < self.survival_prob:
-                return shortcut + self._residual(x) / self.survival_prob
+            if torch.rand(()).item() < self.survival_prob:
+                residual = self._residual_from_preact(preact) if preact is not None else self._residual(x)
+                return shortcut + residual / self.survival_prob
             return shortcut
-        return shortcut + self._residual(x)
+        residual = self._residual_from_preact(preact) if preact is not None else self._residual(x)
+        return shortcut + residual
 
 
 class ResNetCIFAR(nn.Module):
@@ -205,8 +218,8 @@ class ResNetCIFAR(nn.Module):
         for stage_index, out_channels in enumerate(filters_list):
             for block_in_stage in range(blocks_per_stage):
                 stride = 1 if block_in_stage == 0 and stage_index == 0 else 2 if block_in_stage == 0 else 1
-                if config.sd_on and total_blocks > 1:
-                    survival_prob = 1.0 - (block_idx / (total_blocks - 1)) * (1.0 - config.final_survival_prob)
+                if config.sd_on:
+                    survival_prob = 1.0 - ((block_idx + 1) / total_blocks) * (1.0 - config.final_survival_prob)
                 else:
                     survival_prob = 1.0
 

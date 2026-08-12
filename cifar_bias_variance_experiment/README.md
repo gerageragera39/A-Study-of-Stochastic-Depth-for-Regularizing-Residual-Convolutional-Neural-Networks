@@ -2,6 +2,8 @@
 
 This folder is a self-contained copy and extension of the original `cifar_model/` code. It compares independently trained CIFAR-100 PreAct ResNets across seeds to test whether stochastic depth improves validation performance mainly by reducing prediction variance.
 
+The current entry point is `python -m cifar_bias_variance_experiment.run_experiment` from the repository root. It uses the prepared 45,000/5,000 CIFAR train/validation split; the official test set is not used for this validation-probability analysis.
+
 The default comparison is:
 
 1. **No SD**: baseline PreAct ResNet with `stochastic_depth_mode="none"`.
@@ -11,7 +13,7 @@ The default comparison is:
 
 ## What is measured
 
-For each condition, the script trains multiple independent models with different seeds. At each evaluated epoch it saves validation-set class probabilities for every seed and then aggregates them.
+For each condition, the script trains multiple independent models with different seeds and aggregates saved validation-set probabilities. By default it keeps only the current best-validation and final-epoch arrays; `--save-probs-every N` additionally retains periodic epochs needed to reproduce full historical curves.
 
 Given probability predictions `p_k(x_i)` from seed/model `k` and one-hot label `y_i`, the Brier decomposition is:
 
