@@ -141,8 +141,13 @@ def test_cifar_train_and_eval_transforms_are_separate_objects_with_distinct_augm
 
 
 @pytest.mark.parametrize("dataset", ["caltech256", "google4", "oxford102", "stanford120"])
-def test_bottleneck_transforms_use_each_dataset_normalization_json(dataset: str) -> None:
-    normalization_file = Path("data") / "splits" / dataset / "normalization.json"
+def test_bottleneck_transforms_use_each_dataset_normalization_json(tmp_path, dataset: str) -> None:
+    normalization_file = tmp_path / "splits" / dataset / "normalization.json"
+    normalization_file.parent.mkdir(parents=True)
+    normalization_file.write_text(
+        '{"mean": [0.1, 0.2, 0.3], "std": [0.4, 0.5, 0.6], "estimation_split": "train"}',
+        encoding="utf-8",
+    )
     mean, std = load_normalization_statistics(normalization_file)
 
     train_transform, eval_transform = get_bottleneck_transforms(mean, std)

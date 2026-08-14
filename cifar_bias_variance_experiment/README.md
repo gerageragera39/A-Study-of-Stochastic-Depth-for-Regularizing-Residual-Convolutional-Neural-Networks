@@ -1,4 +1,4 @@
-# CIFAR-100 BiasвЂ“Variance and Gradient-Flow Experiment
+# CIFAR-100 Bias–Variance and Gradient-Flow Experiment
 
 This directory contains the separate diagnostic experiment reported in the thesis. It compares independently trained CIFAR-100 ResNet-110 models under two conditions:
 
@@ -101,25 +101,25 @@ Published artifacts are available under:
 
 ```text
 results/bias_variance/cifar100/resnet110/batch_256/fp32/pL_0.5/
-в”њв”Ђв”Ђ config.json
-в”њв”Ђв”Ђ seeds.json
-в”њв”Ђв”Ђ outputs/
-в”‚   в”њв”Ђв”Ђ histories/<condition>/seed_<seed>/history.csv
-в”‚   в”њв”Ђв”Ђ predictions/<condition>/seed_<seed>/
-в”‚   в”‚   в”њв”Ђв”Ђ checkpoint_selection.json
-в”‚   в”‚   в”њв”Ђв”Ђ epoch_<best>_probs.npz
-в”‚   в”‚   в””в”Ђв”Ђ epoch_300_probs.npz
-в”‚   в”њв”Ђв”Ђ checkpoints/<condition>/seed_<seed>/model.pth
-в”‚   в””в”Ђв”Ђ training_runs_summary.csv
-в”њв”Ђв”Ђ aggregate/
-в”‚   в”њв”Ђв”Ђ bias_variance_by_epoch.csv
-в”‚   в”њв”Ђв”Ђ final_bias_variance_summary.csv
-в”‚   в”њв”Ђв”Ђ ensemble_metrics_by_epoch.csv
-в”‚   в””в”Ђв”Ђ disagreement_by_epoch.csv
-в”њв”Ђв”Ђ gradient_logs/<condition>/seed_<seed>/
-в”‚   в”њв”Ђв”Ђ gradient_summary.csv
-в”‚   в””в”Ђв”Ђ gradient_by_block.csv
-в””в”Ђв”Ђ plots/
+├── config.json
+├── seeds.json
+├── outputs/
+│   ├── histories/<condition>/seed_<seed>/history.csv
+│   ├── predictions/<condition>/seed_<seed>/
+│   │   ├── checkpoint_selection.json
+│   │   ├── epoch_<best>_probs.npz
+│   │   └── epoch_300_probs.npz
+│   ├── checkpoints/<condition>/seed_<seed>/model.pth
+│   └── training_runs_summary.csv
+├── aggregate/
+│   ├── bias_variance_by_epoch.csv
+│   ├── final_bias_variance_summary.csv
+│   ├── ensemble_metrics_by_epoch.csv
+│   └── disagreement_by_epoch.csv
+├── gradient_logs/<condition>/seed_<seed>/
+│   ├── gradient_summary.csv
+│   └── gradient_by_block.csv
+└── plots/
 ```
 
 With `--save-probs-every 0`, the final experiment retains validation probabilities only for the best-validation checkpoint and epoch 300. Saving probabilities every epoch is not required for the reported final-epoch decomposition because each `history.csv` already contains the epoch-level scalar validation metrics.
@@ -166,7 +166,7 @@ python -m cifar_bias_variance_experiment.run_experiment \
   --disable-compile
 ```
 
-Fewer than five seeds are accepted for smoke tests but are not treated as the final biasвЂ“variance experiment.
+Fewer than five seeds are accepted for smoke tests but are not treated as the final bias–variance experiment.
 
 ## Gradient logging and compilation
 

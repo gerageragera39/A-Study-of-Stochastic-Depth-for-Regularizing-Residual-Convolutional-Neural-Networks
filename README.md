@@ -1,6 +1,6 @@
-# A Study of вЂњStochastic DepthвЂќ for Regularizing Residual Convolutional Neural Networks
+# A Study of “Stochastic Depth” for Regularizing Residual Convolutional Neural Networks
 
-This repository contains the code used for the bachelor thesis **A Study of вЂњStochastic DepthвЂќ for Regularizing Residual Convolutional Neural Networks**. The experiments compare a residual-network baseline, batch-level stochastic depth, sample-level stochastic depth, and residual Dropout.
+This repository contains the code used for the bachelor thesis **A Study of “Stochastic Depth” for Regularizing Residual Convolutional Neural Networks**. The experiments compare a residual-network baseline, batch-level stochastic depth, sample-level stochastic depth, and residual Dropout.
 
 Prepared datasets and published experimental artifacts are available at:
 
@@ -12,11 +12,11 @@ All final main experiments used one NVIDIA A40 GPU per SLURM task. Every combina
 
 | Dataset | Model | Input | Precision | Training seeds |
 | --- | --- | ---: | --- | --- |
-| CIFAR-100 | CIFAR-style full pre-activation ResNet-110 | 32 Г— 32 | FP32 | 20917, 723421, 901344 |
-| Caltech-256 | full pre-activation ResNet-101 | 224 Г— 224 | BF16 autocast | 20917, 723421, 901344 |
-| Google Scraped Image Dataset | full pre-activation ResNet-101 | 224 Г— 224 | BF16 autocast | 20917, 723421, 901344 |
-| Oxford Flowers-102 | full pre-activation ResNet-101 | 224 Г— 224 | FP32 | 20917, 723421, 901344 |
-| Stanford Dogs | full pre-activation ResNet-101 | 224 Г— 224 | FP32 | 20917, 723421, 901344 |
+| CIFAR-100 | CIFAR-style full pre-activation ResNet-110 | 32 × 32 | FP32 | 20917, 723421, 901344 |
+| Caltech-256 | full pre-activation ResNet-101 | 224 × 224 | BF16 autocast | 20917, 723421, 901344 |
+| Google Scraped Image Dataset | full pre-activation ResNet-101 | 224 × 224 | BF16 autocast | 20917, 723421, 901344 |
+| Oxford Flowers-102 | full pre-activation ResNet-101 | 224 × 224 | FP32 | 20917, 723421, 901344 |
+| Stanford Dogs | full pre-activation ResNet-101 | 224 × 224 | FP32 | 20917, 723421, 901344 |
 
 BF16 runs use CUDA autocasting without gradient scaling. FP32 runs do not use automatic mixed precision. Within each dataset, all four conditions use the same precision.
 
@@ -34,6 +34,16 @@ The common training configuration is:
 - final test evaluation using the checkpoint selected by validation top-1 accuracy.
 
 The runs published on Hugging Face record Python 3.12.12, PyTorch 2.10.0+cu130, torchvision 0.25.0+cu130, and CUDA 13.0.
+
+## Environment setup
+
+Use Python 3.12 and install the project dependencies with:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+`requirements.txt` pins the PyTorch and torchvision CUDA builds used for the published thesis runs. The exact run environment is also recorded in every published `run_config.json`.
 
 ## Compared conditions
 
@@ -53,42 +63,42 @@ drop_rate_l     =     (l / L) * (1 - pL)
 
 During stochastic-depth training, surviving residual outputs are divided by their survival probability. At inference, every residual branch is active and no additional scaling is applied.
 
-The CIFAR ResNet-110 contains 54 basic residual blocks. The ResNet-101 contains 33 bottleneck residual blocks. Both implementations use full pre-activation. When a projection shortcut is required, the `1 Г— 1` projection receives the same pre-activated tensor as the residual branch and does not contain an additional Batch Normalization layer. A final Batch Normalization and ReLU are applied before global average pooling.
+The CIFAR ResNet-110 contains 54 basic residual blocks. The ResNet-101 contains 33 bottleneck residual blocks. Both implementations use full pre-activation. When a projection shortcut is required, the `1 × 1` projection receives the same pre-activated tensor as the residual branch and does not contain an additional Batch Normalization layer. A final Batch Normalization and ReLU are applied before global average pooling.
 
 ## Repository structure
 
 ```text
 .
-в”њв”Ђв”Ђ configs/
-в”‚   в””в”Ђв”Ђ datasets.yaml
-в”њв”Ђв”Ђ scripts/
-в”‚   в”њв”Ђв”Ђ prepare_datasets.py
-в”‚   в”њв”Ђв”Ђ verify_prepared_dataset.py
-в”‚   в”њв”Ђв”Ђ submit_experiment.py
-в”‚   в”њв”Ђв”Ђ submit_cifar.sh
-в”‚   в”њв”Ђв”Ђ submit_caltech.sh
-в”‚   в”њв”Ђв”Ђ submit_google.sh
-в”‚   в”њв”Ђв”Ђ submit_oxford.sh
-в”‚   в”њв”Ђв”Ђ submit_stanford.sh
-в”‚   в”њв”Ђв”Ђ aggregate_results.py
-в”‚   в””в”Ђв”Ђ slurm/
-в”‚       в”њв”Ђв”Ђ cifar_train.slurm
-в”‚       в””в”Ђв”Ђ bottleneck_train.slurm
-в”њв”Ђв”Ђ cifar_model/
-в”њв”Ђв”Ђ bottleneck_resnet_model/
-в”њв”Ђв”Ђ dropout/
-в”њв”Ђв”Ђ cifar_bias_variance_experiment/
-в”њв”Ђв”Ђ experiment_utils/
-в”њв”Ђв”Ђ tests/
-в”њв”Ђв”Ђ README.md
-в””в”Ђв”Ђ requirements.txt
+├── configs/
+│   └── datasets.yaml
+├── scripts/
+│   ├── prepare_datasets.py
+│   ├── verify_prepared_dataset.py
+│   ├── submit_experiment.py
+│   ├── submit_cifar.sh
+│   ├── submit_caltech.sh
+│   ├── submit_google.sh
+│   ├── submit_oxford.sh
+│   ├── submit_stanford.sh
+│   ├── aggregate_results.py
+│   └── slurm/
+│       ├── cifar_train.slurm
+│       └── bottleneck_train.slurm
+├── cifar_model/
+├── bottleneck_resnet_model/
+├── dropout/
+├── cifar_bias_variance_experiment/
+├── experiment_utils/
+├── tests/
+├── README.md
+└── requirements.txt
 ```
 
 The active training entry points are:
 
 - `python -m cifar_model.train` for CIFAR-100 ResNet-110;
 - `python -m bottleneck_resnet_model.train` for the four ResNet-101 datasets;
-- `python -m cifar_bias_variance_experiment.run_experiment` for the separate CIFAR-100 biasвЂ“variance analysis.
+- `python -m cifar_bias_variance_experiment.run_experiment` for the separate CIFAR-100 bias–variance analysis.
 
 Older standalone experiment runners inside the model and Dropout subdirectories are retained only as historical code. They were not used to produce the final thesis results.
 
@@ -108,7 +118,7 @@ All newly generated splits use split seed 42, independently of the training seed
 | CIFAR-100 | 45,000 / 5,000 / 10,000 | Deterministic class-balanced split of the official training set; official test set unchanged. |
 | Caltech-256 | 20,839 / 4,510 / 4,414 | Clutter excluded; duplicate handling followed by a stratified 70/15/15 split. |
 | Google Scraped Image Dataset | 27,298 / 3,413 / 3,412 | Source folders merged, class names normalized, duplicate handling followed by a stratified 80/10/10 split. |
-| Oxford Flowers-102 | 6,551 / 818 / 819 | Train/validation/test membership supplied by the used Kaggle package was retained; one duplicate-related conflict was removed. |
+| Oxford Flowers-102 | 6,551 / 818 / 819 | Train/validation/test membership supplied by the used Kaggle package was retained; one exact train/validation duplicate was removed from train and retained in validation. |
 | Stanford Dogs | 10,802 / 1,198 / 8,580 | Official training set split approximately 90/10; official test set retained. |
 
 The Oxford Flowers-102 package used in the experiments was:
@@ -126,7 +136,7 @@ mean = (0.5071, 0.4867, 0.4408)
 std  = (0.2675, 0.2565, 0.2761)
 ```
 
-The four higher-resolution datasets are deterministically converted to RGB, resized with bilinear interpolation so that the shorter side is 224 pixels, and center-cropped to `224 Г— 224`. Online training augmentation consists of random rotation, horizontal flip, and color jitter. Dataset-specific normalization statistics are calculated from the final training split only and are also used for validation and test.
+The four higher-resolution datasets are deterministically converted to RGB, resized with bilinear interpolation so that the shorter side is 224 pixels, and center-cropped to `224 × 224`. Online training augmentation consists of random rotation, horizontal flip, and color jitter. Dataset-specific normalization statistics are calculated from the final training split only and are also used for validation and test.
 
 Prepared datasets can be checked with:
 
@@ -224,7 +234,7 @@ python scripts/aggregate_results.py \
 
 The principal reported accuracy is the test accuracy of the best-validation checkpoint. Standard deviations across the three runs are sample standard deviations (`ddof=1`).
 
-## Separate CIFAR-100 biasвЂ“variance experiment
+## Separate CIFAR-100 bias–variance experiment
 
 The diagnostic experiment uses the same CIFAR-100 ResNet-110 architecture, 45,000/5,000 split, optimizer, schedule, batch size, precision, and survival-probability schedule as the main CIFAR experiment. It compares `no_sd` and `sd_per_sample` over five independent runs. The official CIFAR-100 test set is not used in this analysis.
 

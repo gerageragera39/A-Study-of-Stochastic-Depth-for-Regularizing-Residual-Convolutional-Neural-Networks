@@ -24,7 +24,7 @@ survival_prob_l = 1 - (l / L) * (1 - pL)
 drop_rate_l     =     (l / L) * (1 - pL)
 ```
 
-The block index is one-based. With `pL = 0.5`, the first residual block has Dropout rate `(1 / L) Г— 0.5`, and the final residual block has Dropout rate 0.5.
+The block index is one-based. With `pL = 0.5`, the first residual block has Dropout rate `(1 / L) × 0.5`, and the final residual block has Dropout rate 0.5.
 
 ## Architecture
 
@@ -94,10 +94,10 @@ bash scripts/submit_stanford.sh 20917 723421 901344
 
 ```text
 dropout/
-в”њв”Ђв”Ђ cifar_dropout/
-в”‚   в””в”Ђв”Ђ resnet_cifar_dropout_model.py
-в””в”Ђв”Ђ bottleneck_dropout/
-    в””в”Ђв”Ђ resnet_bottleneck_dropout_model.py
+├── cifar_dropout/
+│   └── resnet_cifar_dropout_model.py
+└── bottleneck_dropout/
+    └── resnet_bottleneck_dropout_model.py
 ```
 
 These model implementations are constructed by the main model factories. Historical standalone training files may remain in the same directories, but they are not the entry points for the published thesis results.

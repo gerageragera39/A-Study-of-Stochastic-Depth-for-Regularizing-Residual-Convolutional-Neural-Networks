@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from scripts.aggregate_results import build_summary, discover_runs, validate_done_run
+from scripts.aggregate_results import (
+    build_run_level,
+    build_summary,
+    discover_runs,
+    validate_done_run,
+)
 
 
 def _write_run(root: Path, dataset: str, batch: int, condition: str, seed: int, *, top1: float = 60.0, top5: str = "") -> Path:
@@ -79,7 +84,8 @@ def test_aggregation_summary_uses_test_top1_mean_and_sample_std(tmp_path) -> Non
     args = type("Args", (), {"results_dir": str(tmp_path), "dataset": "oxford102", "batch_size": [256], "conditions": ["no_sd"], "seeds": [1, 2]})()
     records = discover_runs(args)
 
-    summary = build_summary([r for r in records if r.done_valid], records)
+    run_level = build_run_level([record for record in records if record.done_valid])
+    summary = build_summary(run_level, records)
     row = summary.iloc[0]
 
     assert row["completed_seeds"] == 2

@@ -11,6 +11,7 @@ __pycache__/
 venv/
 env/
 ENV/
+.omx/
 
 # Local datasets and generated split metadata
 /data/*

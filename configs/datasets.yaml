@@ -75,6 +75,7 @@
         "val": 818,
         "test": 819
       },
+      "expected_counts_note": "Source-package counts before cross-split exact-duplicate exclusion; the final train count is 6551.",
       "validation_folder_aliases": [
         "val",
         "valid"
